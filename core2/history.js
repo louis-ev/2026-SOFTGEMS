@@ -20,8 +20,25 @@ module.exports = (function () {
     "$infos",
   ]);
 
-  // Keys whose value must never be stored — presence in the log is enough.
-  const SENSITIVE_KEYS = new Set(["$password"]);
+  // Keys whose value must never be stored — presence in the log is enough:
+  // $password, and the instance's general_password / signup_password (as in
+  // adc-core 0.2.14).
+  const isSensitive = (key) => /password/i.test(key);
+
+  // Entries written before general_password / signup_password were masked may
+  // hold them in clear: never return them.
+  function _withoutSensitive(entry) {
+    if (!entry || typeof entry !== "object") return entry;
+    if (isSensitive(entry.field) && entry.value != null)
+      return { ...entry, value: null };
+    if (entry.fields && typeof entry.fields === "object") {
+      const fields = { ...entry.fields };
+      for (const key of Object.keys(fields))
+        if (isSensitive(key) && fields[key] != null) fields[key] = null;
+      return { ...entry, fields };
+    }
+    return entry;
+  }
 
   const API = {
     META_ARCHIVE_FILENAME,
@@ -34,7 +51,7 @@ module.exports = (function () {
       const fields = {};
       for (const [key, value] of Object.entries(meta || {})) {
         if (EXCLUDED_KEYS.has(key)) continue;
-        fields[key] = SENSITIVE_KEYS.has(key) ? null : value;
+        fields[key] = isSensitive(key) ? null : value;
       }
       if (Object.keys(fields).length === 0) return;
 
@@ -55,7 +72,7 @@ module.exports = (function () {
       const fields = {};
       for (const [key, value] of Object.entries(data || {})) {
         if (EXCLUDED_KEYS.has(key)) continue;
-        fields[key] = SENSITIVE_KEYS.has(key) ? null : value;
+        fields[key] = isSensitive(key) ? null : value;
       }
       const keys = Object.keys(fields);
       if (keys.length === 0) return;
@@ -95,7 +112,7 @@ module.exports = (function () {
           .filter(Boolean)
           .map((line) => {
             try {
-              return JSON.parse(line);
+              return _withoutSensitive(JSON.parse(line));
             } catch {
               return null;
             }

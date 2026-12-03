@@ -12,6 +12,7 @@ const sockets = require("./sockets"),
   journal = require("./journal"),
   serverRTC = require("./serverRTC.js"),
   dev = require("./dev-log"),
+  staticGuard = require("./static-guard"),
   { loadHttpsOptions } = require("./load-ssl");
 // cors_for_ressources = require("./cors_for_ressources"),
 
@@ -81,20 +82,10 @@ module.exports = function () {
   app.set("view engine", "pug"); //View engine is Pug
 
   // prevent access to internal/sensitive files that live in content root
+  // (meta.txt, meta_archive.jsonl, tokens.json, journal/, archives/), however
+  // their path is written (static-guard.js, from adc-core)
   app.use(function (req, res, next) {
-    let normalized_path = req.path || req.url || "";
-    try {
-      normalized_path = decodeURIComponent(normalized_path);
-    } catch (err) {}
-
-    const is_meta_file = normalized_path.includes("/meta.txt");
-    const is_tokens_file =
-      normalized_path === "/tokens.json" ||
-      normalized_path.endsWith("/tokens.json");
-    const is_journal_folder =
-      normalized_path === "/journal" || normalized_path.startsWith("/journal/");
-
-    if (is_meta_file || is_tokens_file || is_journal_folder)
+    if (staticGuard.isInternalPath(req.path))
       res.status(403).send(`Access not allowed.`);
     // TODO: allow loading medias from domains that admin has allowed (set to ”domain1”, ”domain2”, ”domain3”, etc., or to "all")
     // else if (!(cors_for_ressources.allowed(req, res, next)))
